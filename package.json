@@ -1,0 +1,22 @@
+{
+  "name": "pep-tactics",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "remotion studio",
+    "render": "remotion render Tactics out/pep-tactics.mp4 --gl=swangle --concurrency=1",
+    "render:low": "remotion render Tactics out/test.mp4 --gl=swangle --concurrency=1 --scale=0.5 --frames=0-150"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.0",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "remotion": "4.0.0",
+    "three": "0.160.0"
+  },
+  "devDependencies": {
+    "@types/react": "18.3.1",
+    "@types/three": "0.160.0",
+    "typescript": "5.4.5"
+  }
+}
