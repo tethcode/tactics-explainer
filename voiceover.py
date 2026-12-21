@@ -1,7 +1,7 @@
 """
-Generates public/voice.mp3 from the 7 script lines using Piper
-(en_GB-northern_english_male-medium.onnx in the project root).
-No Whisper — captions are hardcoded in Remotion.
+Generates public/voice.mp3 from the 7 script lines using Piper.
+Fits every line bidirectionally (slows down if too short, speeds up if too long)
+so the voice ends exactly when the caption window ends.
 
 Requires: piper-tts + ffmpeg + ffprobe
 """
@@ -9,18 +9,18 @@ Requires: piper-tts + ffmpeg + ffprobe
 import os
 import subprocess
 
-# Voice file sits in the project root next to this script
 VOICE = os.environ.get(
     "PIPER_VOICE",
     "en_GB-northern_english_male-medium.onnx"
 )
 
-LENGTH_SCALE = "0.86"
+# Start with natural Piper pacing; the script will fit each line to the window
+LENGTH_SCALE = "1.0"
 SENTENCE_SILENCE = "0.12"
 TOTAL = 60
 OUT = "public"
 
-# [start, end, text] — must match SCRIPT in Remotion
+# [start, end, text]
 SCRIPT = [
     [0.5, 6.8, "Two shapes. One treble. Here's how Pep Guardiola did it."],
     [7.0, 15.8, "With the ball, a back four becomes a three-two-four-one. Stones steps into midfield beside Rodri."],
@@ -71,16 +71,26 @@ def main():
         run("ffmpeg", "-y", "-i", raw, "-af", BROADCAST_FILTER, polished)
 
         dur = duration(polished)
-        f = max(1.0, dur / (b - a - 0.15))
-        if f > 1.3:
-            print(f"WARNING line {i}: needs {f:.2f}x, capping at 1.3x")
-            f = 1.3
-
-        fit = f"build/fit{i}.wav"
-        run("ffmpeg", "-y", "-i", polished, "-filter:a", f"atempo={f:.4f}", fit)
+        target = (b - a) - 0.15  # leave 150ms breathing room before next line
+        
+        # Bidirectional fit: atempo can slow down to 0.5 and speed up to 2.0
+        f = dur / target
+        
+        if f < 0.5:
+            f = 0.5
+        elif f > 2.0:
+            f = 2.0
+            
+        if abs(f - 1.0) > 0.01:
+            fit = f"build/fit{i}.wav"
+            run("ffmpeg", "-y", "-i", polished, "-filter:a", f"atempo={f:.4f}", fit)
+        else:
+            fit = polished
+            
         files.append((fit, a))
-        print(f"line {i}: {dur:.2f}s natural, speed {f:.2f}x, window {b - a:.1f}s")
+        print(f"line {i}: {dur:.2f}s natural, speed {f:.2f}x, target {target:.1f}s")
 
+    # Mix all clips at exact start times
     cmd = ["ffmpeg", "-y"]
     for p, _ in files:
         cmd += ["-i", p]
