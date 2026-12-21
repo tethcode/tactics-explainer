@@ -1,345 +1,223 @@
-import {useEffect, useRef, useState} from "react";
-import {AbsoluteFill, useCurrentFrame, useVideoConfig} from "remotion";
-import * as THREE from "three";
-import {buildPitch, CITY, OPP, GOLD, F} from "./pitch";
-import {IN, OUT, OP, makePlayer, makeBall, NAMES} from "./players";
-import {
-  TitleCard, FormationBadge, StatChips, ResultCards, CTA, SchematicNote,
-} from "./overlays";
-import {VoiceCaptions} from "./VoiceCaptions";
+import {useEffect, useRef} from "react";
+import {AbsoluteFill, Audio, staticFile, useCurrentFrame, useVideoConfig} from "remotion";
 
-const BK: (number | string)[][] = [
+const DUR = 60;
+const SKY = "#1f8fff", RED = "#d90404", WHITE = "#ffffff", GOLD = "#ffd60a";
+
+const NAMES = ["Ederson","Akanji","Dias","Stones","Aké","Rodri","B. Silva","De Bruyne","Gündoğan","Grealish","Haaland"];
+const IN: [number,number][] = [[0,41],[18,22],[0,27],[-8,10],[-18,22],[8,12],[32,-12],[14,-10],[-14,-8],[-32,-12],[0,-32]];
+const OUT: [number,number][] = [[0,43],[20,27],[7,29],[-7,29],[-20,27],[9,14],[24,11],[-8,-5],[-8,13],[-24,11],[7,-7]];
+const OP: [number,number][] = [[0,-47],[-24,-38],[-8,-38],[8,-38],[24,-38],[-24,-25],[-8,-25],[8,-25],[24,-25],[-7,-13],[7,-13]];
+
+const BK: (number|string)[][] = [
   [0,"p",0],[17,"p",0],[18.2,"p",2],[19.5,"p",3],[20.8,"p",5],[22.1,"p",7],
   [23.5,"p",6],[26,"p",6],[28,"x",0,2],[33.5,"x",24,10],[38,"x",24,10],
-  [40,"p",5],[41.5,"p",7],[43,"p",10],[44.8,"x",1,-52],[60,"x",1,-52],
+  [40,"p",5],[41.5,"p",7],[43,"p",10],[44.8,"x",1,-52],[60,"x",1,-52]
 ];
-const bp = (k: (number|string)[], P: [number,number][]): [number,number] =>
+const bp = (k:(number|string)[], P:[number,number][]): [number,number] =>
   k[1] === "p" ? P[k[2] as number] : [k[2] as number, k[3] as number];
 
-const RG: [number, number, number][] = [
-  [3,7,16],[6,23,26],[3,29.5,37],[5,29.5,37],[7,29.5,37],[10,38,46],
-];
+const RG: [number,number,number][] = [[3,7,16],[6,23,26],[3,29.5,37],[5,29.5,37],[7,29.5,37],[10,38,46]];
 
-const CK: [number, [number,number,number], [number,number,number]][] = [
-  [0,[0,118,108],[0,0,0]],
-  [7,[0,110,102],[0,0,8]],
-  [16,[0,100,64],[0,0,-6]],
-  [26,[0,112,98],[0,0,10]],
-  [38,[0,92,44],[0,0,-18]],
-  [46,[0,118,102],[0,0,0]],
-  [60,[0,118,102],[0,0,0]],
+const SCRIPT: [number,number,string][] = [
+  [0.5, 6.8, "Two shapes. One treble. Here's how Pep Guardiola did it."],
+  [7.0, 15.8, "With the ball, a back four becomes a three-two-four-one. Stones steps into midfield beside Rodri."],
+  [16.0, 25.8, "Overload the centre. Then play wide, isolate the winger, one on one."],
+  [26.0, 37.8, "Without it, they drop into a four-four-two. Stones returns to defence. A number ten joins Haaland."],
+  [38.0, 45.8, "Up front, Haaland scored thirty-six league goals. A Premier League record. And twelve in the Champions League."],
+  [46.0, 54.8, "The result. Eighty-nine points. The FA Cup. And a one-nil win over Inter in the final."],
+  [55.0, 59.8, "Which Pep system should we break down next? Comment below."]
 ];
+const CH: {a:number;b:number;h:string}[] = [];
+SCRIPT.forEach(([a,b,s])=>{
+  const w = s.split(" "), n = Math.ceil(w.length/3), d = (b-a)/n;
+  for(let k=0;k<n;k++){
+    const c = w.slice(k*3,k*3+3); let m=0;
+    c.forEach((x,j)=>{if(x.length>c[m].length)m=j});
+    CH.push({a:a+k*d,b:a+(k+1)*d,h:c.map((x,j)=>j===m?`<mark>${x}</mark>`:x).join(" ")});
+  }
+});
 
-const C = (x: number) => Math.min(1, Math.max(0, x));
-const sm = (x: number) => { x = C(x); return x * x * (3 - 2 * x); };
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
+const C = (x:number)=>Math.min(1,Math.max(0,x));
+const E = (x:number)=>1-Math.pow(1-C(x),3);
+const sm = (x:number)=>{x=C(x);return x*x*(3-2*x)};
+const lerp = (a:number,b:number,k:number)=>a+(b-a)*k;
 
 export const Tactics: React.FC = () => {
   const frame = useCurrentFrame();
   const {fps} = useVideoConfig();
   const t = frame / fps;
-
-  const mountRef = useRef<HTMLDivElement>(null);
-  const labelRefs = useRef<(HTMLDivElement | null)[]>([]);
-  const [ready, setReady] = useState(false);
-
-  const refs = useRef<{
-    scene?: THREE.Scene;
-    cam?: THREE.PerspectiveCamera;
-    renderer?: THREE.WebGLRenderer;
-    cm?: THREE.Group[];
-    om?: THREE.Group[];
-    ball?: THREE.Mesh;
-    ballGlow?: THREE.Sprite;
-    trail?: THREE.Mesh;
-    trailBuf?: Float32Array;
-    trailGeo?: THREE.BufferGeometry;
-    hsL?: THREE.Mesh;
-    hsR?: THREE.Mesh;
-    mid?: THREE.Mesh;
-    arr?: THREE.Mesh[];
-    rings?: {ring: THREE.Mesh; halo: THREE.Mesh}[];
-  }>({});
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
-    if (!mountRef.current) return;
-    const container = mountRef.current;
+    const canvas = canvasRef.current;
+    if(!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if(!ctx) return;
 
-    const renderer = new THREE.WebGLRenderer({antialias: true});
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.outputEncoding = THREE.sRGBEncoding;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
-    renderer.setSize(1080, 1920);
-    renderer.setPixelRatio(1);
-    container.appendChild(renderer.domElement);
+    const W = 1080, H = 1920;
+    const PAD_X = 64, PAD_Y = 250, PW = 952, PH = 1380;
+    const mx = (x:number)=>(x+34)/68*PW + PAD_X;
+    const mz = (z:number)=>(z+52.5)/105*PH + PAD_Y;
 
-    const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x0a1210);
-    scene.fog = new THREE.Fog(0x0a1210, 110, 230);
-    const cam = new THREE.PerspectiveCamera(52, 1080 / 1920, 0.1, 300);
-
-    scene.add(new THREE.HemisphereLight(0xbfe3ff, 0x1a2a1a, 0.55));
-    const key = new THREE.DirectionalLight(0xfff4e0, 1.15);
-    key.position.set(28, 70, 38);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.camera.left = -70; key.shadow.camera.right = 70;
-    key.shadow.camera.top = 70; key.shadow.camera.bottom = -70;
-    key.shadow.camera.near = 1; key.shadow.camera.far = 220;
-    key.shadow.bias = -0.0006;
-    scene.add(key);
-    const rim = new THREE.DirectionalLight(0xffe4c4, 0.35);
-    rim.position.set(-40, 30, -50);
-    scene.add(rim);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.25);
-    fill.position.set(-10, 20, 60);
-    scene.add(fill);
-
-    buildPitch(scene);
-
-    const cm = IN.map(() => {
-      const p = makePlayer(CITY, 0x0d1220); scene.add(p); return p;
-    });
-    const om = OP.map(() => {
-      const p = makePlayer(OPP, 0x1a1a1a); scene.add(p); return p;
-    });
-
-    const ball = makeBall();
-    scene.add(ball);
-
-    const glowCanvas = document.createElement("canvas");
-    glowCanvas.width = glowCanvas.height = 128;
-    const gl = glowCanvas.getContext("2d")!;
-    const gg = gl.createRadialGradient(64, 64, 4, 64, 64, 64);
-    gg.addColorStop(0, "rgba(255,255,255,0.9)");
-    gg.addColorStop(0.35, "rgba(255,255,255,0.35)");
-    gg.addColorStop(1, "rgba(255,255,255,0)");
-    gl.fillStyle = gg; gl.fillRect(0, 0, 128, 128);
-    const glowTex = new THREE.CanvasTexture(glowCanvas);
-    const ballGlow = new THREE.Sprite(new THREE.SpriteMaterial({
-      map: glowTex, transparent: true, depthWrite: false, opacity: 0.55,
-      blending: THREE.AdditiveBlending, color: 0xffffff,
-    }));
-    ballGlow.scale.set(4.2, 4.2, 1);
-    scene.add(ballGlow);
-
-    const zone = (w: number, l: number, x: number, z: number, c: number) => {
-      const m = new THREE.Mesh(F(new THREE.PlaneGeometry(w, l)),
-        new THREE.MeshBasicMaterial({
-          color: c, transparent: true, opacity: 0.18,
-          depthWrite: false, blending: THREE.AdditiveBlending,
-        }));
-      m.position.set(x, 0.06, z); m.visible = false; scene.add(m); return m;
-    };
-    const hsL = zone(12, 62, -14, -4, GOLD);
-    const hsR = zone(12, 62, 14, -4, GOLD);
-    const mid = zone(28, 30, 0, 14, CITY);
-    const arr = [-1, 1].map((s) => {
-      const m = new THREE.Mesh(new THREE.ConeGeometry(2, 6, 16),
-        new THREE.MeshBasicMaterial({color: GOLD, transparent: true, opacity: 0.85}));
-      m.rotation.z = (-s * Math.PI) / 2;
-      m.position.set(s * 19, 1.5, 6);
-      m.visible = false; scene.add(m); return m;
-    });
-
-    const rings = IN.map(() => {
-      const r = new THREE.Mesh(F(new THREE.RingGeometry(2.4, 3.2, 28)),
-        new THREE.MeshBasicMaterial({
-          color: GOLD, transparent: true, opacity: 0.95,
-          blending: THREE.AdditiveBlending,
-        }));
-      r.position.y = 0.07; r.visible = false; scene.add(r);
-      const halo = new THREE.Mesh(F(new THREE.RingGeometry(3.1, 3.4, 28)),
-        new THREE.MeshBasicMaterial({
-          color: GOLD, transparent: true, opacity: 0.35,
-          blending: THREE.AdditiveBlending,
-        }));
-      halo.position.y = 0.06; halo.visible = false; scene.add(halo);
-      return {ring: r, halo};
-    });
-
-    const TRAIL_PTS = 12;
-    const trailBuf = new Float32Array(TRAIL_PTS * 2 * 3);
-    const trailGeo = new THREE.BufferGeometry();
-    trailGeo.setAttribute("position", new THREE.BufferAttribute(trailBuf, 3));
-    const trailIdx: number[] = [];
-    for (let i = 0; i < TRAIL_PTS - 1; i++) {
-      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
-      trailIdx.push(a, b, c, b, d, c);
+    ctx.fillStyle="#228241"; ctx.fillRect(0,0,W,H);
+    for(let i=0;i<10;i++){
+      ctx.fillStyle = i%2 ? "#1f773b" : "#258a46";
+      ctx.fillRect(PAD_X, PAD_Y + i*(PH/10), PW, PH/10);
     }
-    trailGeo.setIndex(trailIdx);
-    const trail = new THREE.Mesh(trailGeo, new THREE.MeshBasicMaterial({
-      color: GOLD, transparent: true, opacity: 0.85,
-      side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false,
-    }));
-    trail.frustumCulled = false;
-    scene.add(trail);
+    ctx.strokeStyle="#fff"; ctx.lineWidth=6;
+    ctx.strokeRect(mx(-34), mz(-52.5), PW, PH);
+    ctx.beginPath(); ctx.moveTo(mx(-34),mz(0)); ctx.lineTo(mx(34),mz(0)); ctx.stroke();
+    ctx.beginPath(); ctx.arc(mx(0),mz(0),9/68*PW,0,Math.PI*2); ctx.stroke();
+    ctx.strokeRect(mx(-20.15), mz(-52.5), 40.3/68*PW, 16.5/105*PH);
+    ctx.strokeRect(mx(-9.15), mz(-52.5), 18.3/68*PW, 5.5/105*PH);
+    ctx.strokeRect(mx(-20.15), mz(52.5-16.5), 40.3/68*PW, 16.5/105*PH);
+    ctx.strokeRect(mx(-9.15), mz(52.5-5.5), 18.3/68*PW, 5.5/105*PH);
 
-    refs.current = {
-      scene, cam, renderer, cm, om, ball, ballGlow,
-      trail, trailBuf, trailGeo, hsL, hsR, mid, arr, rings,
+    const drawLabel = (text:string, px:number, py:number, isCity:boolean, highlight:boolean) => {
+      const off = isCity ? 34 : -34;
+      ctx.save();
+      ctx.font="900 24px Montserrat, Arial, sans-serif";
+      ctx.textAlign="center"; ctx.textBaseline="middle";
+      ctx.lineWidth=7; ctx.strokeStyle="rgba(0,0,0,0.85)";
+      ctx.strokeText(text, px, py+off);
+      ctx.fillStyle = highlight ? GOLD : "#fff";
+      ctx.fillText(text, px, py+off);
+      ctx.restore();
     };
-    setReady(true);
 
-    return () => {
-      renderer.dispose();
-      if (container.contains(renderer.domElement)) container.removeChild(renderer.domElement);
+    const drawPlayer = (x:number,z:number,isCity:boolean,label:string,highlight:boolean) => {
+      const px=mx(x), py=mz(z), R=22;
+      ctx.save();
+      ctx.shadowColor="rgba(0,0,0,0.4)"; ctx.shadowBlur=10; ctx.shadowOffsetY=5;
+      ctx.beginPath(); ctx.arc(px,py,R,0,Math.PI*2);
+      ctx.fillStyle=isCity?SKY:RED; ctx.fill();
+      ctx.restore();
+      ctx.beginPath(); ctx.arc(px,py,R,0,Math.PI*2);
+      ctx.lineWidth=4.5; ctx.strokeStyle=highlight?GOLD:"#111"; ctx.stroke();
+      ctx.beginPath(); ctx.arc(px,py,13,0,Math.PI*2);
+      ctx.fillStyle=isCity?WHITE:"#111"; ctx.fill();
+      ctx.beginPath(); ctx.arc(px,py,7.5,0,Math.PI*2);
+      ctx.fillStyle=isCity?SKY:RED; ctx.fill();
+      if(highlight){
+        ctx.beginPath(); ctx.arc(px,py,32+Math.sin(t*6)*4,0,Math.PI*2);
+        ctx.strokeStyle=GOLD; ctx.lineWidth=4; ctx.stroke();
+      }
+      if(label && t<46) drawLabel(label, px, py, isCity, highlight);
     };
-  }, []);
 
-  useEffect(() => {
-    if (!ready || !refs.current.scene) return;
-    const {
-      scene, cam, renderer, cm, om, ball, ballGlow,
-      trail, trailBuf, trailGeo, hsL, hsR, mid, arr, rings,
-    } = refs.current;
-    if (!scene || !cam || !renderer || !cm || !om || !ball || !ballGlow ||
-        !trail || !trailBuf || !trailGeo || !hsL || !hsR || !mid || !arr || !rings) return;
+    const b = t<7?1 : t<10.5?1-sm((t-7)/3.5) : t<26?0 : t<29.5?sm((t-26)/3.5) : t<38?1 : t<41.5?1-sm((t-38)/3.5) : 0;
+    const P = IN.map((p,i)=>[lerp(p[0],OUT[i][0],b), lerp(p[1],OUT[i][1],b)]);
 
-    const b =
-      t < 7 ? 1 :
-      t < 10.5 ? 1 - sm((t - 7) / 3.5) :
-      t < 26 ? 0 :
-      t < 29.5 ? sm((t - 26) / 3.5) :
-      t < 38 ? 1 :
-      t < 41.5 ? 1 - sm((t - 38) / 3.5) : 0;
+    OP.forEach((p,k)=>drawPlayer(p[0]+(k?((1-b)*-10):0), p[1]+26*b, false, "", false));
 
-    const P: [number, number][] = IN.map((p, i) => [
-      lerp(p[0], OUT[i][0], b),
-      lerp(p[1], OUT[i][1], b),
-    ]);
+    let i=0; while(i<BK.length-2 && t>=BK[i+1][0]) i++;
+    const a=BK[i], c=BK[i+1];
+    const u=C((t-(a[0] as number))/((c[0] as number)-(a[0] as number)));
+    const A=bp(a,P), B=bp(c,P);
+    const bx=lerp(A[0],B[0],sm(u)), bz=lerp(A[1],B[1],sm(u));
 
-    P.forEach((p, i) => {
-      cm[i].position.set(p[0], 0, p[1]);
-      cm[i].rotation.y = Math.atan2(-p[0], -p[1]) * 0.15;
-    });
-
-    let i = 0;
-    while (i < BK.length - 2 && t >= (BK[i + 1][0] as number)) i++;
-    const a = BK[i], c = BK[i + 1];
-    const u = C((t - (a[0] as number)) / ((c[0] as number) - (a[0] as number)));
-    const A = bp(a, P), B = bp(c, P);
-    const mv = A[0] !== B[0] || A[1] !== B[1];
-    const bx = lerp(A[0], B[0], sm(u));
-    const bz = lerp(A[1], B[1], sm(u));
-    const by = 0.9 + (mv ? Math.sin(Math.PI * u) * 2.6 : 0);
-    ball.position.set(bx, by, bz);
-    if (mv) {
-      const ang = (t * 3.2) % (Math.PI * 2);
-      ball.rotation.x = Math.sin(ang) * 0.4;
-      ball.rotation.z = Math.cos(ang) * 0.4;
-      ball.rotation.y += 0.02;
+    if(t>=17 && t<25.5){
+      const pts:[number,number][]=[];
+      for(let k=1;k<=6;k++) if((BK[k][0] as number)<=t) pts.push(bp(BK[k],P));
+      pts.push([bx,bz]);
+      if(pts.length>1){
+        ctx.save(); ctx.strokeStyle="#111"; ctx.lineWidth=6; ctx.setLineDash([12,12]);
+        ctx.beginPath(); ctx.moveTo(mx(pts[0][0]),mz(pts[0][1]));
+        for(let k=1;k<pts.length;k++) ctx.lineTo(mx(pts[k][0]),mz(pts[k][1]));
+        ctx.stroke(); ctx.restore();
+      }
     }
-    ballGlow.position.set(bx, by, bz);
-    ballGlow.material.opacity = 0.45 + Math.sin(t * 8) * 0.08;
 
-    const sh = (1 - b) * Math.max(-12, Math.min(12, bx * 0.4));
-    OP.forEach((p, k) => {
-      om[k].position.set(p[0] + (k ? sh : 0), 0, p[1] + 18 * b);
-    });
+    P.forEach((q,n)=>drawPlayer(q[0],q[1],true,NAMES[n],RG.some(r=>r[0]===n&&t>=r[1]&&t<r[2])));
 
-    if (t >= 17 && t < 25.5) {
-      const pts: [number, number][] = [];
-      for (let k = 1; k <= 6; k++) if ((BK[k][0] as number) <= t) pts.push(bp(BK[k], P));
-      pts.push([bx, bz]);
-      const res: [number, number][] = [];
-      const TRAIL_PTS = 12;
-      for (let k = 0; k < TRAIL_PTS; k++) {
-        const f = (k / (TRAIL_PTS - 1)) * (pts.length - 1);
-        const lo = Math.floor(f);
-        const hi = Math.min(pts.length - 1, lo + 1);
-        const fr = f - lo;
-        res.push([lerp(pts[lo][0], pts[hi][0], fr), lerp(pts[lo][1], pts[hi][1], fr)]);
-      }
-      for (let k = 0; k < TRAIL_PTS; k++) {
-        const p = res[k];
-        const prev = res[Math.max(0, k - 1)];
-        const next = res[Math.min(TRAIL_PTS - 1, k + 1)];
-        const dx = next[0] - prev[0], dz = next[1] - prev[1];
-        const len = Math.hypot(dx, dz) || 1;
-        const nx = -dz / len, nz = dx / len;
-        const w = 0.35 * (1 - (k / TRAIL_PTS) * 0.6);
-        trailBuf[k * 6 + 0] = p[0] + nx * w; trailBuf[k * 6 + 1] = 0.5; trailBuf[k * 6 + 2] = p[1] + nz * w;
-        trailBuf[k * 6 + 3] = p[0] - nx * w; trailBuf[k * 6 + 4] = 0.5; trailBuf[k * 6 + 5] = p[1] - nz * w;
-      }
-      trailGeo.attributes.position.needsUpdate = true;
-      trailGeo.computeVertexNormals();
-      trail.visible = true;
-    } else trail.visible = false;
+    const bpx=mx(bx), bpy=mz(bz);
+    ctx.save(); ctx.shadowColor="rgba(0,0,0,0.45)"; ctx.shadowBlur=8; ctx.shadowOffsetY=4;
+    ctx.beginPath(); ctx.arc(bpx,bpy,16,0,Math.PI*2); ctx.fillStyle="#fff"; ctx.fill(); ctx.restore();
+    ctx.lineWidth=4; ctx.strokeStyle="#111"; ctx.stroke();
+  }, [t]);
 
-    hsL.visible = hsR.visible = t >= 16 && t < 26;
-    mid.visible = t >= 29.5 && t < 38;
-    arr.forEach((m) => (m.visible = t >= 31 && t < 37));
-
-    let j = 0;
-    while (j < CK.length - 2 && t >= CK[j + 1][0]) j++;
-    const k = sm((t - CK[j][0]) / (CK[j + 1][0] - CK[j][0]));
-    const p0 = CK[j][1], p1 = CK[j + 1][1];
-    const l0 = CK[j][2], l1 = CK[j + 1][2];
-    cam.position.set(lerp(p0[0], p1[0], k), lerp(p0[1], p1[1], k), lerp(p0[2], p1[2], k));
-    cam.lookAt(lerp(l0[0], l1[0], k), lerp(l0[1], l1[1], k), lerp(l0[2], l1[2], k));
-
-    P.forEach((q, n) => {
-      const on = RG.some((r) => r[0] === n && t >= r[1] && t < r[2]);
-      rings[n].ring.visible = on;
-      rings[n].halo.visible = on;
-      rings[n].ring.position.x = q[0];
-      rings[n].ring.position.z = q[1];
-      rings[n].halo.position.x = q[0];
-      rings[n].halo.position.z = q[1];
-      if (on) {
-        const pulse = 1 + Math.sin(t * 6 + n) * 0.06;
-        rings[n].ring.scale.setScalar(pulse);
-        rings[n].halo.scale.setScalar(pulse * 1.05);
-      }
-    });
-
-    cam.updateMatrixWorld();
-    P.forEach((q, n) => {
-      const el = labelRefs.current[n];
-      if (!el) return;
-      const v = new THREE.Vector3(q[0], 5.4, q[1]).project(cam);
-      el.style.left = `${((v.x + 1) / 2) * 100}%`;
-      el.style.top = `${((1 - v.y) / 2) * 100}%`;
-      el.style.opacity = t < 46 ? "1" : "0";
-      const on = RG.some((r) => r[0] === n && t >= r[1] && t < r[2]);
-      el.style.color = on ? "#ffd60a" : "#fff";
-    });
-
-    renderer.render(scene, cam);
-  }, [t, ready]);
+  const activeCap = CH.find(x=>t>=x.a && t<x.b);
+  const inRound = t>=6.5 && t<46;
+  const badgeData = t<26
+    ? ["WITH THE BALL","3-2-4-1","Stones steps up beside Rodri"]
+    : t<38
+    ? ["WITHOUT THE BALL","4-4-2","Stones drops back, ten joins Haaland"]
+    : ["FINISHING","Haaland","Lone striker in the 3-2-4-1"];
 
   return (
-    <AbsoluteFill style={{background: "#0a1210"}}>
-      <div ref={mountRef} style={{position: "absolute", inset: 0}} />
-      <div style={{position: "absolute", inset: 0, pointerEvents: "none", zIndex: 2}}>
-        {NAMES.map((name, i) => (
-          <div
-            key={name}
-            ref={(el) => { labelRefs.current[i] = el; }}
-            style={{
-              position: "absolute",
-              transform: "translate(-50%, -100%)",
-              fontWeight: 700,
-              fontSize: "2vh",
-              whiteSpace: "nowrap",
-              textShadow: "0 0 4px #000, 0 0 4px #000",
-              color: "#fff",
-            }}
-          >
-            {name}
-          </div>
-        ))}
+    <AbsoluteFill style={{background:"#1e7a3e",fontFamily:"Montserrat, Arial, sans-serif"}}>
+      <Audio src={staticFile("voice.mp3")} />
+      <canvas ref={canvasRef} width={1080} height={1920} style={{position:"absolute",inset:0,width:"100%",height:"100%"}} />
+
+      {/* Brand */}
+      <div style={{position:"absolute",top:24,left:32,right:32,display:"flex",justifyContent:"space-between",alignItems:"center",zIndex:2}}>
+        <div style={{background:"rgba(10,18,16,0.92)",borderLeft:"6px solid #1f8fff",padding:"8px 16px",borderRadius:8,fontWeight:900,fontSize:22,color:"#fff"}}>
+          THE FOOTBALL <span style={{color:"#1f8fff"}}>SPACE</span>
+        </div>
+        <div style={{fontSize:18,fontWeight:800,color:"#fff",background:"rgba(10,18,16,0.85)",padding:"6px 12px",borderRadius:6}}>
+          @d_footballspace
+        </div>
       </div>
-      <SchematicNote t={t} />
-      <TitleCard t={t} />
-      <FormationBadge t={t} />
-      <StatChips t={t} />
-      <ResultCards t={t} />
-      <CTA t={t} />
-      <VoiceCaptions />
+
+      {/* Title */}
+      {t<6.5 && (
+        <div style={{position:"absolute",top:"13%",left:"6%",right:"6%",textAlign:"center",background:"rgba(255,255,255,0.95)",border:"3px solid #111",padding:"24px 20px",borderRadius:12,opacity:1-C((t-5.5)/1),zIndex:3}}>
+          <div style={{fontSize:62,fontWeight:900,lineHeight:1.05,color:"#111"}}>Two shapes.<br/><span style={{color:SKY}}>One treble.</span></div>
+          <div style={{fontSize:24,fontWeight:700,color:"#333",marginTop:8}}>Guardiola's 2022-23 Man City — 2D Tactical Board</div>
+        </div>
+      )}
+
+      {/* Badge */}
+      {inRound && (
+        <div style={{position:"absolute",left:32,top:92,background:"rgba(10,18,16,0.92)",borderLeft:`8px solid ${SKY}`,padding:"12px 20px",borderRadius:8,color:"#fff",maxWidth:"68%",zIndex:3}}>
+          <div style={{fontSize:18,fontWeight:800,color:"#9fb3a6"}}>{badgeData[0]}</div>
+          <div style={{fontSize:52,fontWeight:900,lineHeight:1.05}}>{badgeData[1]}</div>
+          <div style={{fontSize:20,fontWeight:700,color:"#cfe3f2"}}>{badgeData[2]}</div>
+        </div>
+      )}
+
+      {/* Chips */}
+      {t>=38.5 && t<46 && (
+        <div style={{position:"absolute",right:32,top:"26%",background:"#111",color:"#fff",fontWeight:900,fontSize:28,padding:"10px 17px",borderRadius:8,borderLeft:"6px solid #1f8fff",zIndex:3}}>
+          36 league goals
+          <div style={{fontSize:18,fontWeight:700,color:"#cfe3f2"}}>A Premier League record</div>
+        </div>
+      )}
+      {t>=41.5 && t<46 && (
+        <div style={{position:"absolute",right:32,top:"42%",background:"#111",color:"#fff",fontWeight:900,fontSize:28,padding:"10px 17px",borderRadius:8,borderLeft:"6px solid #1f8fff",zIndex:3}}>
+          12 Champions League goals
+          <div style={{fontSize:18,fontWeight:700,color:"#cfe3f2"}}>Top scorer in the competition</div>
+        </div>
+      )}
+
+      {/* Result cards */}
+      {t>=46 && t<55 && (
+        <div style={{position:"absolute",inset:0,background:"rgba(10,18,16,0.94)",padding:"6%",display:"flex",flexDirection:"column",justifyContent:"center",gap:22,color:"#fff",zIndex:5}}>
+          {[
+            {t0:46.3,a:"Premier League",b:"89 points",c:"Arsenal finished second on 84"},
+            {t0:48.8,a:"FA Cup final",b:"2-1 v Man United",c:"Gündoğan scored both goals"},
+            {t0:51.3,a:"Champions League final",b:"1-0 v Inter",c:"Rodri, 68th minute"}
+          ].map((x,i)=>{
+            const op=E((t-x.t0)/0.5);
+            return (
+              <div key={i} style={{background:"#14241c",borderLeft:`8px solid ${SKY}`,padding:"14px 22px",borderRadius:8,opacity:op,transform:`translateY(${(1-op)*18}px)`}}>
+                <div style={{fontSize:20,fontWeight:800,color:"#9fb3a6"}}>{x.a}</div>
+                <div style={{fontSize:46,fontWeight:900}}>{x.b}</div>
+                <div style={{fontSize:20,fontWeight:700,color:"#cfe3f2"}}>{x.c}</div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Hardcoded 3-word chunk captions */}
+      {activeCap && t<46 && (
+        <div style={{position:"absolute",left:"4%",right:"4%",bottom:140,textAlign:"center",fontWeight:900,fontSize:54,lineHeight:1.15,color:"#111",textTransform:"uppercase",background:"rgba(255,255,255,0.95)",border:"3px solid #111",padding:"10px 14px",borderRadius:8,zIndex:4}}>
+          <span dangerouslySetInnerHTML={{__html:activeCap.h}} />
+          <style>{`mark{background:${SKY};color:#fff;padding:0 .15em}`}</style>
+        </div>
+      )}
     </AbsoluteFill>
   );
 };
