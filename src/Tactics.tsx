@@ -1,5 +1,7 @@
 import {useEffect, useRef} from "react";
 import {AbsoluteFill, Audio, staticFile, useCurrentFrame, useVideoConfig} from "remotion";
+import {loadFont} from "@remotion/google-fonts/Montserrat";
+const {fontFamily} = loadFont("normal", {weights: ["700", "900"], subsets: ["latin"]});
 
 const DUR = 60;
 const SKY = "#1f8fff", RED = "#d90404", WHITE = "#ffffff", GOLD = "#ffd60a";
