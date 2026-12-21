@@ -33,13 +33,29 @@ const SCRIPT: [number,number,string][] = [
   [46.0, 54.8, "The result. Eighty-nine points. The FA Cup. And a one-nil win over Inter in the final."],
   [55.0, 59.8, "Which Pep system should we break down next? Comment below."]
 ];
-const CH: {a:number;b:number;h:string}[] = [];
-SCRIPT.forEach(([a,b,s])=>{
-  const w = s.split(" "), n = Math.ceil(w.length/3), d = (b-a)/n;
-  for(let k=0;k<n;k++){
-    const c = w.slice(k*3,k*3+3); let m=0;
-    c.forEach((x,j)=>{if(x.length>c[m].length)m=j});
-    CH.push({a:a+k*d,b:a+(k+1)*d,h:c.map((x,j)=>j===m?`<mark>${x}</mark>`:x).join(" ")});
+
+type WordSlot = {word: string; start: number; end: number};
+type Chunk = {a: number; b: number; words: WordSlot[]};
+
+const CH: Chunk[] = [];
+SCRIPT.forEach(([a, b, s]) => {
+  const w = s.split(" ");
+  const n = Math.ceil(w.length / 3);
+  const d = (b - a) / n;
+  for (let k = 0; k < n; k++) {
+    const slice = w.slice(k * 3, k * 3 + 3);
+    const chunkStart = a + k * d;
+    const chunkEnd = a + (k + 1) * d;
+    const wordDur = (chunkEnd - chunkStart) / slice.length;
+    CH.push({
+      a: chunkStart,
+      b: chunkEnd,
+      words: slice.map((word, i) => ({
+        word,
+        start: chunkStart + i * wordDur,
+        end: chunkStart + (i + 1) * wordDur,
+      })),
+    });
   }
 });
 
@@ -153,6 +169,7 @@ export const Tactics: React.FC = () => {
   return (
     <AbsoluteFill style={{background:"#1e7a3e",fontFamily:FONT}}>
       <Audio src={staticFile("voice.mp3")} />
+      <Audio src={staticFile("music.mp3")} volume={0.08} />
       <canvas ref={canvasRef} width={1080} height={1920} style={{position:"absolute",inset:0,width:"100%",height:"100%"}} />
 
       {/* Brand */}
@@ -216,11 +233,24 @@ export const Tactics: React.FC = () => {
         </div>
       )}
 
-      {/* Captions */}
+      {/* Word-by-word captions */}
       {activeCap && t<46 && (
         <div style={{position:"absolute",left:"4%",right:"4%",bottom:140,textAlign:"center",fontWeight:900,fontSize:54,lineHeight:1.15,color:"#111",textTransform:"uppercase",background:"rgba(255,255,255,0.95)",border:"3px solid #111",padding:"10px 14px",borderRadius:8,zIndex:4,fontFamily:FONT,letterSpacing:"0.02em"}}>
-          <span dangerouslySetInnerHTML={{__html:activeCap.h}} />
-          <style>{`mark{background:${SKY};color:#fff;padding:0 .15em}`}</style>
+          {activeCap.words.map((w, i) => {
+            const active = t >= w.start && t < w.end;
+            return (
+              <span
+                key={i}
+                style={
+                  active
+                    ? {background: SKY, color: "#fff", padding: "0 .15em"}
+                    : undefined
+                }
+              >
+                {w.word}{" "}
+              </span>
+            );
+          })}
         </div>
       )}
     </AbsoluteFill>
