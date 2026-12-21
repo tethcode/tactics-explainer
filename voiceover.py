@@ -1,7 +1,7 @@
 """
 Generates public/voice.mp3 from the 7 script lines using Piper.
-Fits every line bidirectionally (slows down if too short, speeds up if too long)
-so the voice ends exactly when the caption window ends.
+Bidirectional fit: slows down if too short, speeds up if too long,
+so every line fills its exact caption window [a, b].
 
 Requires: piper-tts + ffmpeg + ffprobe
 """
@@ -14,13 +14,12 @@ VOICE = os.environ.get(
     "en_GB-northern_english_male-medium.onnx"
 )
 
-# Start with natural Piper pacing; the script will fit each line to the window
 LENGTH_SCALE = "1.0"
 SENTENCE_SILENCE = "0.12"
 TOTAL = 60
 OUT = "public"
 
-# [start, end, text]
+# [start, end, text] — MUST match SCRIPT in src/Tactics.tsx
 SCRIPT = [
     [0.5, 6.8, "Two shapes. One treble. Here's how Pep Guardiola did it."],
     [7.0, 15.8, "With the ball, a back four becomes a three-two-four-one. Stones steps into midfield beside Rodri."],
@@ -71,26 +70,19 @@ def main():
         run("ffmpeg", "-y", "-i", raw, "-af", BROADCAST_FILTER, polished)
 
         dur = duration(polished)
-        target = (b - a) - 0.15  # leave 150ms breathing room before next line
-        
-        # Bidirectional fit: atempo can slow down to 0.5 and speed up to 2.0
+        target = (b - a) - 0.15
         f = dur / target
-        
-        if f < 0.5:
-            f = 0.5
-        elif f > 2.0:
-            f = 2.0
-            
+        f = max(0.5, min(2.0, f))
+
         if abs(f - 1.0) > 0.01:
             fit = f"build/fit{i}.wav"
             run("ffmpeg", "-y", "-i", polished, "-filter:a", f"atempo={f:.4f}", fit)
         else:
             fit = polished
-            
+
         files.append((fit, a))
         print(f"line {i}: {dur:.2f}s natural, speed {f:.2f}x, target {target:.1f}s")
 
-    # Mix all clips at exact start times
     cmd = ["ffmpeg", "-y"]
     for p, _ in files:
         cmd += ["-i", p]
