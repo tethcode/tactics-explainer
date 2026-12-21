@@ -169,7 +169,6 @@ export const Tactics: React.FC = () => {
   return (
     <AbsoluteFill style={{background:"#1e7a3e",fontFamily:FONT}}>
       <Audio src={staticFile("voice.mp3")} />
-      <Audio src={staticFile("music.mp3")} volume={0.08} />
       <canvas ref={canvasRef} width={1080} height={1920} style={{position:"absolute",inset:0,width:"100%",height:"100%"}} />
 
       {/* Brand */}
