@@ -1,9 +1,6 @@
 """
 Generates public/voice.mp3 from the 7 script lines using Piper.
-Bidirectional fit: slows down if too short, speeds up if too long,
-so every line fills its exact caption window [a, b].
-
-Requires: piper-tts + ffmpeg + ffprobe
+Bidirectional fit + tighter pacing + optional background music mix.
 """
 
 import os
@@ -14,12 +11,11 @@ VOICE = os.environ.get(
     "en_GB-northern_english_male-medium.onnx"
 )
 
-LENGTH_SCALE = "1.0"
-SENTENCE_SILENCE = "0.12"
+LENGTH_SCALE = "0.88"
+SENTENCE_SILENCE = "0.10"
 TOTAL = 60
 OUT = "public"
 
-# [start, end, text] — MUST match SCRIPT in src/Tactics.tsx
 SCRIPT = [
     [0.5, 6.8, "Two shapes. One treble. Here's how Pep Guardiola did it."],
     [7.0, 15.8, "With the ball, a back four becomes a three-two-four-one. Stones steps into midfield beside Rodri."],
